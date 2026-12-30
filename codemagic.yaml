@@ -1,0 +1,24 @@
+workflows:
+  android-tablet-debug:
+    name: Control de Acceso Android (APK Debug)
+    max_build_duration: 60
+    environment:
+      java: 21
+      node: 22
+      vars:
+        # Define VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en las variables de entorno de Codemagic
+        APP_ID: cl.septimacompania.controlacceso
+    scripts:
+      - name: Instalar dependencias
+        script: npm ci
+      - name: Ejecutar pruebas
+        script: npm test
+      - name: Compilar web y sincronizar Android
+        script: npm run cap:sync:android
+      - name: Compilar APK Debug
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/**/*.apk
