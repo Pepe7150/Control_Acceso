@@ -4,11 +4,15 @@ import type {
   AccessEntry,
   CloudConfig,
   EraEquipmentRef,
+  EvacuationEvent,
   Incident,
+  MaydayEvent,
+  PressureUnit,
+  RadioCheck,
   SyncOutboxItem,
   Volunteer,
 } from '../types';
-import { normalizeSupabaseUrl } from '../utils/accessHelpers';
+import { formatSectorLabel, normalizeSupabaseUrl } from '../utils/accessHelpers';
 
 let cachedKey = '';
 let cachedClient: SupabaseClient | null = null;
@@ -60,9 +64,20 @@ function toDbIncident(i: Incident) {
     location: i.location,
     incident_type: i.incidentType,
     status: i.status,
-    commander: i.commander,
+    commander: i.obac || i.commander,
+    obac: i.obac,
+    safety_chief: i.safetyChief,
+    company_safety_officer: i.companySafetyOfficer,
+    radio_frequency: i.radioFrequency,
+    control_post: i.controlPost,
+    pressure_unit: i.pressureUnit,
+    radio_check_minutes: i.radioCheckMinutes,
     warning_minutes: i.warningMinutes,
     critical_minutes: i.criticalMinutes,
+    has_accident_or_novelty: i.hasAccidentOrNovelty,
+    novelty_summary: i.noveltySummary,
+    mayday_events: i.maydayEvents ?? [],
+    evacuation_events: i.evacuationEvents ?? [],
     started_at: i.startedAt,
     closed_at: i.closedAt,
     notes: i.notes,
@@ -76,11 +91,26 @@ function fromDbIncident(row: Record<string, unknown>): Incident {
     code: String(row.code ?? ''),
     title: String(row.title ?? ''),
     location: String(row.location ?? ''),
-    incidentType: String(row.incident_type ?? 'Incendio estructural'),
+    incidentType: String(row.incident_type ?? '10-0-1 Casa habitación'),
     status: row.status === 'Cerrado' ? 'Cerrado' : 'Activo',
     commander: String(row.commander ?? ''),
+    obac: String(row.obac ?? row.commander ?? ''),
+    safetyChief: String(row.safety_chief ?? ''),
+    companySafetyOfficer: String(row.company_safety_officer ?? ''),
+    radioFrequency: String(row.radio_frequency ?? 'Frecuencia 1'),
+    controlPost: String(row.control_post ?? 'Control de Acceso'),
+    pressureUnit: (row.pressure_unit === 'bar' ? 'bar' : 'psi') as PressureUnit,
+    radioCheckMinutes: Number(row.radio_check_minutes ?? 10),
     warningMinutes: Number(row.warning_minutes ?? 15),
     criticalMinutes: Number(row.critical_minutes ?? 20),
+    hasAccidentOrNovelty: Boolean(row.has_accident_or_novelty),
+    noveltySummary: String(row.novelty_summary ?? ''),
+    maydayEvents: Array.isArray(row.mayday_events)
+      ? (row.mayday_events as MaydayEvent[])
+      : [],
+    evacuationEvents: Array.isArray(row.evacuation_events)
+      ? (row.evacuation_events as EvacuationEvent[])
+      : [],
     startedAt: row.started_at ? String(row.started_at) : new Date().toISOString(),
     closedAt: row.closed_at ? String(row.closed_at) : null,
     notes: String(row.notes ?? ''),
@@ -97,15 +127,29 @@ function toDbEntry(e: AccessEntry) {
     volunteer_registry: e.volunteerRegistry,
     volunteer_company: e.volunteerCompany,
     volunteer_nfc_uid: e.volunteerNfcUid,
+    unit_name: e.unitName,
     era_equipment_id: e.eraEquipmentId,
     era_internal_number: e.eraInternalNumber,
     era_serial_number: e.eraSerialNumber,
     era_nfc_uid: e.eraNfcUid,
     era_status_snapshot: e.eraStatusSnapshot,
     sector: e.sector,
+    sector_side: e.sectorSide,
+    sector_quadrant: e.sectorQuadrant,
+    sector_floor: e.sectorFloor,
     task: e.task,
-    entry_pressure_bar: e.entryPressureBar,
-    exit_pressure_bar: e.exitPressureBar,
+    epp_verified: e.eppVerified,
+    radio_verified: e.radioVerified,
+    pressure_unit: e.pressureUnit,
+    entry_pressure: e.entryPressure,
+    entry_pressure_bar: e.pressureUnit === 'bar' ? e.entryPressure : null,
+    last_pressure: e.lastPressure,
+    last_pressure_at: e.lastPressureAt,
+    exit_pressure: e.exitPressure,
+    exit_pressure_bar: e.pressureUnit === 'bar' ? e.exitPressure : null,
+    radio_checks: e.radioChecks ?? [],
+    last_radio_check_at: e.lastRadioCheckAt,
+    missed_radio_calls: e.missedRadioCalls ?? 0,
     status: e.status,
     entered_at: e.enteredAt,
     exited_at: e.exitedAt,
@@ -116,6 +160,23 @@ function toDbEntry(e: AccessEntry) {
 }
 
 function fromDbEntry(row: Record<string, unknown>): AccessEntry {
+  const unit: PressureUnit = row.pressure_unit === 'bar' ? 'bar' : 'psi';
+  const entryP =
+    row.entry_pressure !== null && row.entry_pressure !== undefined
+      ? Number(row.entry_pressure)
+      : row.entry_pressure_bar !== null && row.entry_pressure_bar !== undefined
+        ? Number(row.entry_pressure_bar)
+        : null;
+  const exitP =
+    row.exit_pressure !== null && row.exit_pressure !== undefined
+      ? Number(row.exit_pressure)
+      : row.exit_pressure_bar !== null && row.exit_pressure_bar !== undefined
+        ? Number(row.exit_pressure_bar)
+        : null;
+  const side = String(row.sector_side ?? 'Lado 1');
+  const quadrant = String(row.sector_quadrant ?? '');
+  const floor = String(row.sector_floor ?? '');
+
   return {
     id: String(row.id),
     incidentId: String(row.incident_id ?? ''),
@@ -124,21 +185,40 @@ function fromDbEntry(row: Record<string, unknown>): AccessEntry {
     volunteerRegistry: String(row.volunteer_registry ?? ''),
     volunteerCompany: String(row.volunteer_company ?? ''),
     volunteerNfcUid: String(row.volunteer_nfc_uid ?? ''),
+    unitName: String(row.unit_name ?? ''),
     eraEquipmentId: row.era_equipment_id ? String(row.era_equipment_id) : null,
     eraInternalNumber: String(row.era_internal_number ?? ''),
     eraSerialNumber: String(row.era_serial_number ?? ''),
     eraNfcUid: String(row.era_nfc_uid ?? ''),
     eraStatusSnapshot: String(row.era_status_snapshot ?? ''),
-    sector: String(row.sector ?? 'Sector Alfa'),
+    sector: row.sector
+      ? String(row.sector)
+      : formatSectorLabel(side, quadrant, floor),
+    sectorSide: side,
+    sectorQuadrant: quadrant,
+    sectorFloor: floor,
     task: String(row.task ?? ''),
-    entryPressureBar:
-      row.entry_pressure_bar === null || row.entry_pressure_bar === undefined
-        ? null
-        : Number(row.entry_pressure_bar),
-    exitPressureBar:
-      row.exit_pressure_bar === null || row.exit_pressure_bar === undefined
-        ? null
-        : Number(row.exit_pressure_bar),
+    eppVerified: Boolean(row.epp_verified),
+    radioVerified: Boolean(row.radio_verified),
+    pressureUnit: unit,
+    entryPressure: entryP,
+    lastPressure:
+      row.last_pressure !== null && row.last_pressure !== undefined
+        ? Number(row.last_pressure)
+        : entryP,
+    lastPressureAt: row.last_pressure_at
+      ? String(row.last_pressure_at)
+      : row.entered_at
+        ? String(row.entered_at)
+        : null,
+    exitPressure: exitP,
+    radioChecks: Array.isArray(row.radio_checks)
+      ? (row.radio_checks as RadioCheck[])
+      : [],
+    lastRadioCheckAt: row.last_radio_check_at
+      ? String(row.last_radio_check_at)
+      : null,
+    missedRadioCalls: Number(row.missed_radio_calls ?? 0),
     status: row.status === 'Fuera' ? 'Fuera' : 'Dentro',
     enteredAt: row.entered_at ? String(row.entered_at) : new Date().toISOString(),
     exitedAt: row.exited_at ? String(row.exited_at) : null,
@@ -170,10 +250,6 @@ export interface SyncResult {
   eraWarning: string | null;
 }
 
-/**
- * Sincroniza la cola local (outbox) hacia las tablas access_* de Supabase
- * y luego descarga el estado actualizado + lectura opcional de solo lectura de era_equipment.
- */
 export async function syncWithSupabase(state: AccessAppState): Promise<SyncResult> {
   const { cloudConfig } = state;
   if (!cloudConfig.enabled || !cloudConfig.supabaseUrl || !cloudConfig.supabaseAnonKey) {
@@ -183,7 +259,6 @@ export async function syncWithSupabase(state: AccessAppState): Promise<SyncResul
   const supabase = getSupabaseClient(cloudConfig);
   let pushed = 0;
 
-  // 1. Procesar cola FIFO (solo tablas access_*, nunca toca era_*)
   const remainingOutbox: SyncOutboxItem[] = [];
   for (let i = 0; i < state.outbox.length; i++) {
     const item = state.outbox[i];
@@ -244,7 +319,6 @@ export async function syncWithSupabase(state: AccessAppState): Promise<SyncResul
     );
   }
 
-  // 2. Descargar tablas access_*
   const [volRes, incRes, entRes] = await Promise.all([
     supabase.from('access_volunteers').select('*').order('full_name'),
     supabase
@@ -263,7 +337,6 @@ export async function syncWithSupabase(state: AccessAppState): Promise<SyncResul
   if (incRes.error) throw incRes.error;
   if (entRes.error) throw entRes.error;
 
-  // 3. Lectura opcional de solo lectura de era_equipment (Bitácora ERA)
   let nextEraCatalog = state.eraCatalog;
   let pulledEra = 0;
   let eraWarning: string | null = null;

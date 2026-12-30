@@ -1,19 +1,26 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
   FileSpreadsheet,
   MapPin,
   Plus,
+  Radio,
   RotateCcw,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { INCIDENT_TYPES } from '../constants';
+import {
+  CBC_CLAVES_10,
+  CBC_CONTROL_POSTS,
+  CBC_FREQUENCIES,
+} from '../constants';
 import { useAccess } from '../context/AccessContext';
 import {
   formatDateTime,
   formatElapsed,
+  formatPressure,
   getElapsedMs,
 } from '../utils/accessHelpers';
 import {
@@ -36,6 +43,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     state,
     activeIncident,
     createIncident,
+    updateIncident,
     selectIncident,
     closeIncident,
     reopenIncident,
@@ -45,8 +53,18 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
-  const [incidentType, setIncidentType] = useState<string>(INCIDENT_TYPES[0]);
-  const [commander, setCommander] = useState(state.settings.operatorName);
+  const [incidentType, setIncidentType] = useState<string>(CBC_CLAVES_10[1]);
+  const [obac, setObac] = useState('');
+  const [safetyChief, setSafetyChief] = useState('');
+  const [companySafetyOfficer, setCompanySafetyOfficer] = useState(
+    state.settings.operatorName,
+  );
+  const [radioFrequency, setRadioFrequency] = useState(
+    state.settings.defaultFrequency,
+  );
+  const [controlPost, setControlPost] = useState(
+    state.settings.defaultControlPost,
+  );
   const [notes, setNotes] = useState('');
 
   const isModalVisible = formOpen || showCreateModal;
@@ -57,17 +75,25 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
+    const derivedCode = code.trim() || incidentType.split(' ')[0];
     createIncident({
-      code,
-      title: title.trim() || `${incidentType}${location ? ` — ${location}` : ''}`,
+      code: derivedCode,
+      title:
+        title.trim() || `${incidentType}${location ? ` — ${location}` : ''}`,
       location,
       incidentType,
-      commander,
+      obac,
+      safetyChief,
+      companySafetyOfficer,
+      radioFrequency,
+      controlPost,
       notes,
     });
     setCode('');
     setTitle('');
     setLocation('');
+    setObac('');
+    setSafetyChief('');
     setNotes('');
     closeModal();
     onGoLive();
@@ -77,9 +103,11 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-black text-white">Emergencias e historial</h2>
+          <h2 className="text-xl font-black text-white">
+            Emergencias e historial CBC
+          </h2>
           <p className="text-xs text-slate-400">
-            Crea o selecciona un incidente activo, cierra emergencias y exporta la bitácora a Excel.
+            Claves 10 (O.D. N°94/2019), roles de seguridad y exportación Excel para bitácora / informe mensual (antes del día 10).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -102,14 +130,10 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
         </div>
       </div>
 
-      {/* Lista de incidentes */}
       {state.incidents.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/15 bg-[#083148]/60 p-10 text-center">
           <p className="text-base font-bold text-slate-200">
             Aún no hay emergencias registradas
-          </p>
-          <p className="mt-1 text-xs text-slate-400">
-            Crea tu primera emergencia o práctica para comenzar el control de ingreso y egreso.
           </p>
           <button
             type="button"
@@ -153,9 +177,10 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                           {inc.code}
                         </span>
                       )}
-                      {isSelected && (
-                        <span className="rounded-lg bg-[#f08312]/20 px-2 py-0.5 text-[11px] font-bold text-[#f08312]">
-                          ACTUAL
+                      {inc.hasAccidentOrNovelty && (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-red-500/25 px-2 py-0.5 text-[10px] font-black text-red-200">
+                          <AlertTriangle className="h-3 w-3" />
+                          7-8 / NOVEDAD
                         </span>
                       )}
                     </div>
@@ -181,22 +206,57 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                       {inc.location}
                     </p>
                   )}
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1">
+                      <Radio className="h-3.5 w-3.5 text-sky-400" />
+                      {inc.radioFrequency}
+                    </span>
+                    <span>· {inc.controlPost}</span>
+                    <span>· {inc.pressureUnit}</span>
+                  </p>
+                  {(inc.obac || inc.safetyChief || inc.companySafetyOfficer) && (
+                    <p className="flex flex-wrap items-center gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                      {inc.obac && <span>OBAC: {inc.obac}</span>}
+                      {inc.safetyChief && <span>· Jefe Seg.: {inc.safetyChief}</span>}
+                      {inc.companySafetyOfficer && (
+                        <span>· Of. Seg. Cía: {inc.companySafetyOfficer}</span>
+                      )}
+                    </p>
+                  )}
                   <p>
                     Inicio: {formatDateTime(inc.startedAt)}
                     {inc.closedAt ? ` · Cierre: ${formatDateTime(inc.closedAt)}` : ''}
                   </p>
-                  {inc.commander && (
-                    <p className="flex items-center gap-1.5">
-                      <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
-                      Encargado: {inc.commander}
-                    </p>
-                  )}
                   <p className="text-[11px] text-slate-400">
-                    Umbrales: {inc.warningMinutes} min aviso / {inc.criticalMinutes} min crítico
+                    Rad. c/{inc.radioCheckMinutes}m · Aviso {inc.warningMinutes}m · Crít. {inc.criticalMinutes}m
+                    {inc.maydayEvents.length > 0 && ` · ${inc.maydayEvents.length} MAYDAY`}
+                    {inc.evacuationEvents.length > 0 && ` · ${inc.evacuationEvents.length} SEE`}
                   </p>
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-3 flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateIncident({
+                        ...inc,
+                        hasAccidentOrNovelty: !inc.hasAccidentOrNovelty,
+                      })
+                    }
+                    className={`rounded-lg px-2.5 py-1 font-bold ${
+                      inc.hasAccidentOrNovelty
+                        ? 'bg-red-500/25 text-red-200 ring-1 ring-red-400/40'
+                        : 'bg-white/5 text-slate-400 hover:bg-white/10'
+                    }`}
+                  >
+                    {inc.hasAccidentOrNovelty
+                      ? 'Marcado p/ informe día 10'
+                      : 'Marcar novedad / 7-8'}
+                  </button>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2">
                   {inc.status === 'Activo' && (
                     <button
                       type="button"
@@ -225,9 +285,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                           insideCount > 0
                             ? `Hay ${insideCount} voluntario(s) aún adentro. ¿Cerrar incidente y marcar sus egresos automáticamente?`
                             : '¿Cerrar este incidente?';
-                        if (window.confirm(msg)) {
-                          closeIncident(inc.id);
-                        }
+                        if (window.confirm(msg)) closeIncident(inc.id);
                       }}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-red-500/20 px-3 py-2.5 text-xs font-bold text-red-200 ring-1 ring-red-400/40"
                     >
@@ -251,12 +309,12 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
         </div>
       )}
 
-      {/* Resumen de movimientos del incidente seleccionado */}
+      {/* Movimientos del incidente activo */}
       {activeIncident && (
         <div className="rounded-2xl border border-white/10 bg-[#083148] p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-base font-extrabold text-white">
-              Registro de movimientos: {activeIncident.title}
+              Movimientos: {activeIncident.title}
             </h3>
             <button
               type="button"
@@ -268,15 +326,15 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
             </button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-xs">
+            <table className="w-full min-w-[760px] text-left text-xs">
               <thead>
                 <tr className="border-b border-white/10 text-slate-400">
                   <th className="py-2 pr-3">Estado</th>
+                  <th className="py-2 pr-3">Unidad</th>
                   <th className="py-2 pr-3">Voluntario</th>
-                  <th className="py-2 pr-3">Sector / Tarea</th>
-                  <th className="py-2 pr-3">ERA</th>
-                  <th className="py-2 pr-3">Entrada</th>
-                  <th className="py-2 pr-3">Salida</th>
+                  <th className="py-2 pr-3">Sectorización CBC</th>
+                  <th className="py-2 pr-3">Presión IN / Últ / OUT</th>
+                  <th className="py-2 pr-3">Radiales</th>
                   <th className="py-2">Tiempo</th>
                 </tr>
               </thead>
@@ -296,21 +354,20 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                           {e.status}
                         </span>
                       </td>
+                      <td className="py-2.5 pr-3 font-bold text-[#f08312]">
+                        {e.unitName || '—'}
+                      </td>
                       <td className="py-2.5 pr-3 font-bold text-white">
                         {e.volunteerName}
                       </td>
-                      <td className="py-2.5 pr-3">
-                        {e.sector}
-                        {e.task ? ` · ${e.task}` : ''}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        {e.eraInternalNumber || '—'}
-                      </td>
+                      <td className="py-2.5 pr-3">{e.sector}</td>
                       <td className="py-2.5 pr-3 font-mono">
-                        {formatDateTime(e.enteredAt)}
+                        {formatPressure(e.entryPressure, e.pressureUnit)} /{' '}
+                        {formatPressure(e.lastPressure, e.pressureUnit)} /{' '}
+                        {formatPressure(e.exitPressure, e.pressureUnit)}
                       </td>
-                      <td className="py-2.5 pr-3 font-mono">
-                        {e.exitedAt ? formatDateTime(e.exitedAt) : '—'}
+                      <td className="py-2.5 pr-3">
+                        {e.radioChecks.length}
                       </td>
                       <td className="py-2.5 font-mono font-bold">
                         {formatElapsed(getElapsedMs(e.enteredAt, e.exitedAt))}
@@ -323,14 +380,16 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
         </div>
       )}
 
-      {/* Modal crear incidente */}
+      {/* Modal crear incidente CBC */}
       {isModalVisible && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-xl space-y-4 rounded-2xl border border-white/15 bg-[#083148] p-5 shadow-2xl"
+            className="max-h-[92vh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-2xl border border-white/15 bg-[#083148] p-5 shadow-2xl"
           >
-            <h3 className="text-xl font-black text-white">Nueva emergencia</h3>
+            <h3 className="text-xl font-black text-white">
+              Nueva emergencia (CBC)
+            </h3>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
@@ -347,14 +406,14 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  Tipo de emergencia
+                  Clave 10 (O.D. N°94/2019)
                 </label>
                 <select
                   value={incidentType}
                   onChange={(e) => setIncidentType(e.target.value)}
                   className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-sm font-bold text-white"
                 >
-                  {INCIDENT_TYPES.map((t) => (
+                  {CBC_CLAVES_10.map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>
@@ -363,61 +422,112 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-300">
-                Nombre o referencia
-              </label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ej. Incendio casa habitación O'Higgins"
+                placeholder="Referencia (ej. Casa 2 pisos O'Higgins)"
                 className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-sm font-semibold text-white"
               />
+              <input
+                type="text"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="Dirección / Esquina"
+                className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-sm text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  OBAC
+                </label>
+                <input
+                  type="text"
+                  value={obac}
+                  onChange={(e) => setObac(e.target.value)}
+                  placeholder="Oficial / bombero al mando"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Jefe de Seguridad
+                </label>
+                <input
+                  type="text"
+                  value={safetyChief}
+                  onChange={(e) => setSafetyChief(e.target.value)}
+                  placeholder="Cuerpo (IT-01-01)"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Of. Seguridad Cía.
+                </label>
+                <input
+                  type="text"
+                  value={companySafetyOfficer}
+                  onChange={(e) => setCompanySafetyOfficer(e.target.value)}
+                  placeholder="Casaquilla verde lima"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-xs text-white"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  Dirección / Lugar
+                  Frecuencia de trabajo
                 </label>
-                <input
-                  type="text"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Calle y esquina"
+                <select
+                  value={radioFrequency}
+                  onChange={(e) => setRadioFrequency(e.target.value)}
                   className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-sm text-white"
-                />
+                >
+                  {CBC_FREQUENCIES.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  Encargado / Comandante
+                  Puesto de control
                 </label>
-                <input
-                  type="text"
-                  value={commander}
-                  onChange={(e) => setCommander(e.target.value)}
-                  placeholder="Oficial a cargo"
+                <select
+                  value={controlPost}
+                  onChange={(e) => setControlPost(e.target.value)}
                   className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-sm text-white"
-                />
+                >
+                  {CBC_CONTROL_POSTS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-300">
-                Observaciones iniciales
-              </label>
-              <textarea
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-sm text-white"
-              />
-            </div>
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Observaciones iniciales"
+              className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-sm text-white"
+            />
 
             <p className="text-xs text-slate-400">
-              Usará los umbrales actuales: <strong>{state.settings.warningMinutes} min</strong> aviso /{' '}
-              <strong>{state.settings.criticalMinutes} min</strong> crítico (editables en Ajustes).
+              Presión: <strong>{state.settings.pressureUnit}</strong> · Chequeo radial c/
+              <strong>{state.settings.radioCheckMinutes} min</strong> · Aviso/Crítico:{' '}
+              <strong>
+                {state.settings.warningMinutes} / {state.settings.criticalMinutes} min
+              </strong>
+              .
             </p>
 
             <div className="flex justify-end gap-2">

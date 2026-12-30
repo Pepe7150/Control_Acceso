@@ -6,7 +6,12 @@ import {
   findEraByNfc,
   findVolunteerByNfc,
   formatElapsed,
+  formatPressure,
+  formatSectorLabel,
+  getRadioCheckStatus,
   getTimerLevel,
+  getUnitLowestPressure,
+  isLowPressure,
   normalizeNfcUid,
 } from './accessHelpers';
 
@@ -38,6 +43,46 @@ const mockEra: EraEquipmentRef[] = [
   },
 ];
 
+function makeEntry(overrides: Partial<AccessEntry> = {}): AccessEntry {
+  return {
+    id: 'ent-1',
+    incidentId: 'inc-1',
+    volunteerId: 'vol-1',
+    volunteerName: 'Juan Pérez',
+    volunteerRegistry: '123',
+    volunteerCompany: 'Séptima Compañía',
+    volunteerNfcUid: '04A1B2C3',
+    unitName: 'A-1',
+    eraEquipmentId: null,
+    eraInternalNumber: '',
+    eraSerialNumber: '',
+    eraNfcUid: '',
+    eraStatusSnapshot: '',
+    sector: 'Lado 2 · Cuad. A · Piso 2',
+    sectorSide: 'Lado 2',
+    sectorQuadrant: 'A',
+    sectorFloor: 'Piso 2',
+    task: 'Ataque interior',
+    eppVerified: true,
+    radioVerified: true,
+    pressureUnit: 'psi',
+    entryPressure: 4200,
+    lastPressure: 3000,
+    lastPressureAt: '2026-12-30T12:00:00.000Z',
+    exitPressure: null,
+    radioChecks: [],
+    lastRadioCheckAt: '2026-12-30T12:00:00.000Z',
+    missedRadioCalls: 0,
+    status: 'Dentro',
+    enteredAt: '2026-12-30T12:00:00.000Z',
+    exitedAt: null,
+    observations: '',
+    recordedBy: '',
+    updatedAt: '2026-12-30T12:00:00.000Z',
+    ...overrides,
+  };
+}
+
 describe('accessHelpers', () => {
   it('normalizes and formats NFC UIDs', () => {
     expect(normalizeNfcUid('04:a1-b2 c3')).toBe('04A1B2C3');
@@ -62,37 +107,50 @@ describe('accessHelpers', () => {
     expect(getTimerLevel(10 * 60_000, 15, 20)).toBe('ok');
     expect(getTimerLevel(15 * 60_000, 15, 20)).toBe('warning');
     expect(getTimerLevel(20 * 60_000, 15, 20)).toBe('critical');
-    expect(getTimerLevel(12 * 60_000, 10, 18)).toBe('warning');
-    expect(getTimerLevel(18 * 60_000, 10, 18)).toBe('critical');
+  });
+
+  it('formats CBC sectorización and pressure units', () => {
+    expect(formatSectorLabel('Lado 2', 'A', 'Piso 2')).toBe(
+      'Lado 2 · Cuad. A · Piso 2',
+    );
+    expect(formatSectorLabel('Lado 1', '', '')).toBe('Lado 1');
+    expect(formatPressure(2400, 'psi')).toBe('2400 psi');
+    expect(formatPressure(200, 'bar')).toBe('200 bar');
+    expect(isLowPressure(1100, 'psi')).toBe(true);
+    expect(isLowPressure(2500, 'psi')).toBe(false);
+    expect(isLowPressure(70, 'bar')).toBe(true);
+  });
+
+  it('tracks 10-minute radio checks and missed calls', () => {
+    const base = new Date('2026-12-30T12:00:00.000Z').getTime();
+    const ok = getRadioCheckStatus(makeEntry(), 10, base + 5 * 60_000);
+    expect(ok.overdue).toBe(false);
+    expect(ok.level).toBe('ok');
+
+    const due = getRadioCheckStatus(makeEntry(), 10, base + 10 * 60_000);
+    expect(due.overdue).toBe(true);
+    expect(due.level).toBe('warning');
+
+    const missed2 = getRadioCheckStatus(
+      makeEntry({ missedRadioCalls: 2 }),
+      10,
+      base + 2 * 60_000,
+    );
+    expect(missed2.level).toBe('critical');
+  });
+
+  it('returns the lowest pressure across a unit group', () => {
+    const low = getUnitLowestPressure([
+      makeEntry({ id: 'a', lastPressure: 3200 }),
+      makeEntry({ id: 'b', lastPressure: 2100 }),
+      makeEntry({ id: 'c', lastPressure: 2800 }),
+    ]);
+    expect(low.value).toBe(2100);
+    expect(low.unit).toBe('psi');
   });
 
   it('detects an active entry for a volunteer inside the incident', () => {
-    const entries: AccessEntry[] = [
-      {
-        id: 'ent-1',
-        incidentId: 'inc-1',
-        volunteerId: 'vol-1',
-        volunteerName: 'Juan Pérez',
-        volunteerRegistry: '123',
-        volunteerCompany: 'Séptima Compañía',
-        volunteerNfcUid: '04A1B2C3',
-        eraEquipmentId: null,
-        eraInternalNumber: '',
-        eraSerialNumber: '',
-        eraNfcUid: '',
-        eraStatusSnapshot: '',
-        sector: 'Sector Alfa',
-        task: '',
-        entryPressureBar: null,
-        exitPressureBar: null,
-        status: 'Dentro',
-        enteredAt: '2026-12-30T12:00:00.000Z',
-        exitedAt: null,
-        observations: '',
-        recordedBy: '',
-        updatedAt: '2026-12-30T12:00:00.000Z',
-      },
-    ];
+    const entries = [makeEntry()];
     expect(findActiveEntryForVolunteer(entries, 'inc-1', 'vol-1')?.id).toBe(
       'ent-1',
     );

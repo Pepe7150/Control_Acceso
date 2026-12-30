@@ -4,13 +4,19 @@ import {
   Cloud,
   Database,
   Download,
+  Gauge,
   Minus,
   Plus,
+  Radio,
   RefreshCw,
   Upload,
   Volume2,
 } from 'lucide-react';
-import { DEFAULT_SECTORS } from '../constants';
+import {
+  CBC_CONTROL_POSTS,
+  CBC_FREQUENCIES,
+  CBC_SIDES,
+} from '../constants';
 import { useAccess } from '../context/AccessContext';
 import type { AccessAppState } from '../types';
 import { exportBackupJson } from '../utils/excelExport';
@@ -50,22 +56,91 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      {/* Umbrales de tiempo configurables */}
+      {/* Parámetros operativos CBC */}
       <section className="space-y-4 rounded-2xl border border-white/10 bg-[#083148] p-5">
         <div className="flex items-center gap-2">
           <Bell className="h-5 w-5 text-[#f08312]" />
           <h2 className="text-lg font-black text-white">
-            Umbrales de alerta de tiempo
+            Umbrales, radial y unidad de presión
           </h2>
         </div>
-        <p className="text-xs text-slate-400">
-          Se aplican de inmediato al tablero en vivo y a las nuevas emergencias que crees.
-        </p>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4">
+        {/* Selector PSI / BAR */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/40 p-3.5">
+          <div className="flex items-center gap-2">
+            <Gauge className="h-5 w-5 text-sky-400" />
+            <div>
+              <p className="text-sm font-bold text-white">Unidad de presión</p>
+              <p className="text-[11px] text-slate-400">
+                Por defecto: psi (también soporta bar)
+              </p>
+            </div>
+          </div>
+          <div className="inline-flex rounded-xl bg-slate-900 p-1">
+            {(['psi', 'bar'] as const).map((unit) => (
+              <button
+                key={unit}
+                type="button"
+                onClick={() => updateSettings({ pressureUnit: unit })}
+                className={`rounded-lg px-4 py-2 text-xs font-black uppercase ${
+                  state.settings.pressureUnit === unit
+                    ? 'bg-[#f08312] text-[#083148]'
+                    : 'text-slate-300'
+                }`}
+              >
+                {unit}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Monitoreo radial (IT-01-03 §4.3) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 p-3.5">
+          <div className="flex items-center gap-2">
+            <Radio className="h-5 w-5 text-sky-400" />
+            <div>
+              <p className="text-sm font-bold text-white">
+                Chequeo radial periódico
+              </p>
+              <p className="text-[11px] text-sky-200/80">
+                CBC-IT-01-03 recomienda cada 10 minutos
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                updateSettings({
+                  radioCheckMinutes: state.settings.radioCheckMinutes - 1,
+                })
+              }
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <span className="w-14 text-center font-mono text-xl font-black text-sky-300">
+              {state.settings.radioCheckMinutes}m
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                updateSettings({
+                  radioCheckMinutes: state.settings.radioCheckMinutes + 1,
+                })
+              }
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Aviso y crítico */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3.5">
             <label className="text-xs font-extrabold text-amber-300 uppercase">
-              Aviso (amarillo) — minutos
+              Aviso (amarillo) — min
             </label>
             <div className="mt-2 flex items-center justify-between gap-2">
               <button
@@ -75,9 +150,9 @@ export const SettingsView: React.FC = () => {
                     warningMinutes: state.settings.warningMinutes - 1,
                   })
                 }
-                className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-white"
               >
-                <Minus className="h-5 w-5" />
+                <Minus className="h-4 w-4" />
               </button>
               <input
                 type="number"
@@ -87,7 +162,7 @@ export const SettingsView: React.FC = () => {
                 onChange={(e) =>
                   updateSettings({ warningMinutes: Number(e.target.value) || 1 })
                 }
-                className="w-20 rounded-xl bg-slate-950/60 py-2 text-center font-mono text-2xl font-black text-amber-300"
+                className="w-16 rounded-xl bg-slate-950/60 py-1.5 text-center font-mono text-xl font-black text-amber-300"
               />
               <button
                 type="button"
@@ -96,16 +171,16 @@ export const SettingsView: React.FC = () => {
                     warningMinutes: state.settings.warningMinutes + 1,
                   })
                 }
-                className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-white"
               >
-                <Plus className="h-5 w-5" />
+                <Plus className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          <div className="rounded-xl border border-red-400/40 bg-red-500/10 p-4">
+          <div className="rounded-xl border border-red-400/40 bg-red-500/10 p-3.5">
             <label className="text-xs font-extrabold text-red-300 uppercase">
-              Crítico (rojo) — minutos
+              Crítico (rojo) — min
             </label>
             <div className="mt-2 flex items-center justify-between gap-2">
               <button
@@ -115,9 +190,9 @@ export const SettingsView: React.FC = () => {
                     criticalMinutes: state.settings.criticalMinutes - 1,
                   })
                 }
-                className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-white"
               >
-                <Minus className="h-5 w-5" />
+                <Minus className="h-4 w-4" />
               </button>
               <input
                 type="number"
@@ -127,7 +202,7 @@ export const SettingsView: React.FC = () => {
                 onChange={(e) =>
                   updateSettings({ criticalMinutes: Number(e.target.value) || 2 })
                 }
-                className="w-20 rounded-xl bg-slate-950/60 py-2 text-center font-mono text-2xl font-black text-red-300"
+                className="w-16 rounded-xl bg-slate-950/60 py-1.5 text-center font-mono text-xl font-black text-red-300"
               />
               <button
                 type="button"
@@ -136,16 +211,29 @@ export const SettingsView: React.FC = () => {
                     criticalMinutes: state.settings.criticalMinutes + 1,
                   })
                 }
-                className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-white"
               >
-                <Plus className="h-5 w-5" />
+                <Plus className="h-4 w-4" />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Sonidos y anti-rebote */}
-        <div className="space-y-3 border-t border-white/10 pt-4">
+        {/* Seguridad, sonidos y anti-rebote */}
+        <div className="space-y-2.5 border-t border-white/10 pt-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-bold text-white">
+              Exigir chequeo EPP + Radio antes de ingresar
+            </span>
+            <input
+              type="checkbox"
+              checked={state.settings.requireEppCheck}
+              onChange={(e) =>
+                updateSettings({ requireEppCheck: e.target.checked })
+              }
+              className="h-5 w-5 accent-[#f08312]"
+            />
+          </div>
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-white">
               Pitidos de lectura, ingreso y egreso
@@ -159,7 +247,7 @@ export const SettingsView: React.FC = () => {
           </div>
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-white">
-              Alerta sonora al superar umbral de tiempo
+              Alertas sonoras de tiempo y chequeo radial
             </span>
             <input
               type="checkbox"
@@ -216,32 +304,73 @@ export const SettingsView: React.FC = () => {
           </button>
         </div>
 
-        {/* Operador */}
-        <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-4 sm:grid-cols-2">
+        {/* Defaults CBC */}
+        <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-300">
-              Operador por defecto
+              Operador / Of. Seguridad por defecto
             </label>
             <input
               type="text"
               value={state.settings.operatorName}
               onChange={(e) => updateSettings({ operatorName: e.target.value })}
               placeholder="Tu nombre"
-              className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-sm text-white"
+              className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2 text-sm text-white"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-300">
-              Sector por defecto
+              Lado por defecto
             </label>
             <select
-              value={state.settings.defaultSector}
-              onChange={(e) => updateSettings({ defaultSector: e.target.value })}
-              className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2.5 text-sm text-white"
+              value={state.settings.defaultSide}
+              onChange={(e) =>
+                updateSettings({
+                  defaultSide: e.target.value,
+                  defaultSector: e.target.value,
+                })
+              }
+              className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2 text-sm text-white"
             >
-              {DEFAULT_SECTORS.map((s) => (
+              {CBC_SIDES.map((s) => (
                 <option key={s} value={s}>
                   {s}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-300">
+              Frecuencia por defecto
+            </label>
+            <select
+              value={state.settings.defaultFrequency}
+              onChange={(e) =>
+                updateSettings({ defaultFrequency: e.target.value })
+              }
+              className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2 text-sm text-white"
+            >
+              {CBC_FREQUENCIES.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-300">
+              Puesto de control por defecto
+            </label>
+            <select
+              value={state.settings.defaultControlPost}
+              onChange={(e) =>
+                updateSettings({ defaultControlPost: e.target.value })
+              }
+              className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2 text-sm text-white"
+            >
+              {CBC_CONTROL_POSTS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
                 </option>
               ))}
             </select>
@@ -259,8 +388,8 @@ export const SettingsView: React.FC = () => {
         </div>
         <p className="text-xs text-slate-300">
           Usa las tablas nuevas <code className="font-mono text-[#f08312]">access_*</code>{' '}
-          (script <code className="font-mono">supabase/access_control_schema.sql</code>).
-          La tabla <code className="font-mono text-sky-300">era_equipment</code> solo se consulta en modo lectura y nunca se modifica.
+          (re-ejecuta <code className="font-mono">supabase/access_control_schema.sql</code> para agregar las nuevas columnas CBC).{' '}
+          <code className="font-mono text-sky-300">era_equipment</code> solo se lee y nunca se modifica.
         </p>
 
         <div className="space-y-3">
@@ -339,7 +468,6 @@ export const SettingsView: React.FC = () => {
           )}
         </div>
 
-        {/* Respaldo local JSON */}
         <div className="space-y-2 border-t border-white/10 pt-4">
           <div className="flex items-center gap-2 text-sm font-extrabold text-white">
             <Database className="h-4 w-4 text-[#f08312]" />

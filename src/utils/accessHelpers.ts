@@ -1,6 +1,7 @@
 import type {
   AccessEntry,
   EraEquipmentRef,
+  PressureUnit,
   Volunteer,
 } from '../types';
 
@@ -76,7 +77,11 @@ export function formatDateTime(iso?: string | null): string {
   });
 }
 
-export function getElapsedMs(enteredAt: string, exitedAt?: string | null, nowMs = Date.now()): number {
+export function getElapsedMs(
+  enteredAt: string,
+  exitedAt?: string | null,
+  nowMs = Date.now(),
+): number {
   const start = new Date(enteredAt).getTime();
   if (Number.isNaN(start)) return 0;
   const end = exitedAt ? new Date(exitedAt).getTime() : nowMs;
@@ -109,6 +114,86 @@ export function getTimerLevel(
   return 'ok';
 }
 
+/** Formatea sectorización oficial CBC (Lado 1-4 / Cuadrante A-E / Piso). */
+export function formatSectorLabel(
+  side?: string,
+  quadrant?: string,
+  floor?: string,
+): string {
+  const parts: string[] = [];
+  if (side?.trim()) parts.push(side.trim());
+  if (quadrant?.trim()) parts.push(`Cuad. ${quadrant.trim()}`);
+  if (floor?.trim()) parts.push(floor.trim());
+  return parts.length > 0 ? parts.join(' · ') : 'Lado 1';
+}
+
+/** Formatea presión con su unidad (`psi` o `bar`). */
+export function formatPressure(
+  value: number | null | undefined,
+  unit: PressureUnit = 'psi',
+): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—';
+  return `${value} ${unit}`;
+}
+
+/**
+ * Calcula estado del monitoreo radial cada N minutos (CBC-IT-01-03 §4.3).
+ * Retorna el tiempo restante (negativo si ya venció) y el nivel de urgencia.
+ */
+export function getRadioCheckStatus(
+  entry: Pick<AccessEntry, 'enteredAt' | 'lastRadioCheckAt' | 'missedRadioCalls'>,
+  radioCheckMinutes: number,
+  nowMs = Date.now(),
+): {
+  elapsedMs: number;
+  remainingMs: number;
+  overdue: boolean;
+  level: TimerLevel;
+} {
+  const baseIso = entry.lastRadioCheckAt || entry.enteredAt;
+  const elapsedMs = getElapsedMs(baseIso, null, nowMs);
+  const intervalMs = Math.max(1, radioCheckMinutes) * 60_000;
+  const remainingMs = intervalMs - elapsedMs;
+  const overdue = remainingMs <= 0;
+
+  let level: TimerLevel = 'ok';
+  if (entry.missedRadioCalls >= 2) {
+    level = 'critical';
+  } else if (entry.missedRadioCalls === 1 || overdue) {
+    level = 'warning';
+  }
+
+  return { elapsedMs, remainingMs, overdue, level };
+}
+
+/** Determina si la presión más reciente se considera baja (umbral orientativo). */
+export function isLowPressure(
+  value: number | null | undefined,
+  unit: PressureUnit,
+): boolean {
+  if (value === null || value === undefined || Number.isNaN(value)) return false;
+  return unit === 'psi' ? value <= 1200 : value <= 80;
+}
+
+/** Devuelve la presión más baja registrada en un grupo de entradas activas. */
+export function getUnitLowestPressure(
+  group: AccessEntry[],
+): { value: number | null; unit: PressureUnit; at: string | null } {
+  let best: { value: number; unit: PressureUnit; at: string | null } | null = null;
+  for (const e of group) {
+    const val = e.lastPressure ?? e.entryPressure;
+    if (val === null || val === undefined) continue;
+    if (!best || val < best.value) {
+      best = {
+        value: val,
+        unit: e.pressureUnit ?? 'psi',
+        at: e.lastPressureAt ?? e.enteredAt,
+      };
+    }
+  }
+  return best ?? { value: null, unit: group[0]?.pressureUnit ?? 'psi', at: null };
+}
+
 export function findVolunteerByNfc(
   volunteers: Volunteer[],
   rawUid: string,
@@ -129,24 +214,6 @@ export function findEraByNfc(
   return catalog.find((item) =>
     item.nfcUids.some((uid) => normalizeNfcUid(uid) === target),
   );
-}
-
-export function findEraByCode(
-  catalog: EraEquipmentRef[],
-  query: string,
-): EraEquipmentRef | undefined {
-  const norm = normalizeCode(query);
-  if (!norm) return undefined;
-  return catalog.find((item) => {
-    const internalNorm = normalizeCode(item.internalNumber);
-    const serialNorm = normalizeCode(item.serialNumber);
-    const nfcNorm = normalizeNfcUid(query);
-    return (
-      (internalNorm !== '' && internalNorm === norm) ||
-      (serialNorm !== '' && serialNorm === norm) ||
-      (nfcNorm !== '' && item.nfcUids.some((u) => normalizeNfcUid(u) === nfcNorm))
-    );
-  });
 }
 
 export function findActiveEntryForVolunteer(
@@ -179,7 +246,6 @@ export function findActiveEntryForEra(
   });
 }
 
-/** Calcula una etiqueta segura para ordenar/filtrar voluntarios. */
 export function matchesVolunteerQuery(v: Volunteer, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
